@@ -1,0 +1,38 @@
+[Unit]
+Description=Muse G2 bridge (glasses plugin to Muse gadget)
+After=network-online.target musegadget.service
+Wants=network-online.target
+
+[Service]
+# A throwaway account with no home and no login. SupplementaryGroups is the
+# group of the account the musegadget service runs commands as; only that
+# group may use the gadget's local socket.
+DynamicUser=yes
+SupplementaryGroups=muse
+EnvironmentFile=/etc/muse-g2-bridge/env
+StateDirectory=muse-g2-bridge
+Environment=MUSE_G2_STATE_DIR=/var/lib/muse-g2-bridge
+# Secrets reach the service as systemd credentials, readable only by it.
+# stt-token may be an empty file when the transcription server needs no token.
+LoadCredential=token:/etc/muse-g2-bridge/token
+LoadCredential=stt-token:/etc/muse-g2-bridge/stt-token
+Environment=MUSE_G2_TOKEN_FILE=%d/token
+Environment=MUSE_G2_STT_TOKEN_FILE=%d/stt-token
+ExecStart=/usr/bin/python3 /opt/muse-g2-bridge/muse_g2_bridge.py
+Restart=on-failure
+RestartSec=3
+# 78 is "no token yet": restarting would not fix it.
+RestartPreventExitStatus=78
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

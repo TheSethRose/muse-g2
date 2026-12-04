@@ -1,0 +1,30 @@
+[Unit]
+Description=Muse G2 local speech-to-text (faster-whisper)
+After=network-online.target
+Wants=network-online.target
+Before=muse-g2-bridge.service
+
+[Service]
+DynamicUser=yes
+# The model is downloaded here on first start (about 500 MB for small.en).
+CacheDirectory=muse-g2-stt
+Environment=MUSE_G2_STT_MODEL_DIR=/var/cache/muse-g2-stt
+Environment=HF_HOME=/var/cache/muse-g2-stt/hf
+Environment=MUSE_G2_STT_LOCAL_MODEL=small.en
+ExecStart=/opt/muse-g2-stt/venv/bin/python /opt/muse-g2-bridge/stt_server.py
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=600
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=3G
+
+[Install]
+WantedBy=multi-user.target

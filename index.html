@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no" />
+    <title>Muse G2</title>
+    <style>
+      :root { color-scheme: dark; }
+      html, body {
+        margin: 0; min-height: 100%; background: #232323; color: #e5e5e5;
+        font: 16px/1.4 system-ui, -apple-system, 'Helvetica Neue', sans-serif;
+        touch-action: manipulation; -webkit-text-size-adjust: 100%; overscroll-behavior: none;
+      }
+      main { max-width: 640px; margin: 0 auto; padding: 20px; display: grid; gap: 20px; }
+      header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+      h1 { font-size: 18px; font-weight: 600; margin: 0; }
+      #status { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid #3e3e3e; color: #a7a7a7; }
+      #status[data-kind='ok'] { color: #3cfa44; border-color: #3cfa44; }
+      #status[data-kind='busy'] { color: #e5e5e5; border-color: #7b7b7b; }
+      #status[data-kind='error'] { color: #ff453a; border-color: #ff453a; }
+      section { display: grid; gap: 10px; }
+      label { display: grid; gap: 4px; font-size: 13px; color: #a7a7a7; }
+      input, textarea, button { font: inherit; border-radius: 10px; border: 1px solid #3e3e3e; }
+      input, textarea { background: #2e2e2e; color: #e5e5e5; padding: 12px; width: 100%; box-sizing: border-box; }
+      textarea { resize: vertical; min-height: 72px; }
+      button { background: #e5e5e5; color: #232323; padding: 12px 16px; font-weight: 600; }
+      button.quiet { background: transparent; color: #e5e5e5; }
+      button:disabled { opacity: 0.5; }
+      .row { display: flex; gap: 10px; }
+      .row > * { flex: 1; }
+      #log { background: #2e2e2e; border: 1px solid #3e3e3e; border-radius: 12px; padding: 16px; min-height: 96px; white-space: pre-wrap; word-break: break-word; }
+      #log:empty { display: none; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Muse G2</h1>
+        <div id="status">Starting</div>
+      </header>
+      <section>
+        <textarea id="question" placeholder="Ask Muse" rows="2"></textarea>
+        <div class="row">
+          <button id="send">Send</button>
+          <button id="new-chat" class="quiet">New chat</button>
+        </div>
+        <div id="log" aria-live="polite"></div>
+      </section>
+      <section>
+        <label>Bridge address
+          <input id="bridge-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://your-machine.your-tailnet.ts.net:8446" />
+        </label>
+        <label>Bridge token
+          <input id="bridge-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        </label>
+        <button id="save">Save and test</button>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

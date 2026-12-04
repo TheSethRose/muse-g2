@@ -1,0 +1,9 @@
+node_modules/
+dist/
+build/
+*.ehpk
+.env
+.env.*
+!bridge/env.example
+.DS_Store
+__pycache__/
