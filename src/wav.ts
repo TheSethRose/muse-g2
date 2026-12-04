@@ -55,3 +55,19 @@ export function toPcm(value: unknown): Uint8Array | null {
   }
   return null
 }
+
+// Speech at arm's length from the glasses peaks near this RMS; louder reads as full.
+const FULL_SCALE_RMS = 2800
+
+/** How loud a PCM chunk is, 0 to 1, for the level meter. */
+export function loudness(pcm: Uint8Array): number {
+  const samples = Math.floor(pcm.length / BYTES_PER_SAMPLE)
+  if (samples === 0) return 0
+  const view = new DataView(pcm.buffer, pcm.byteOffset, samples * BYTES_PER_SAMPLE)
+  let sum = 0
+  for (let i = 0; i < samples; i++) {
+    const sample = view.getInt16(i * BYTES_PER_SAMPLE, true)
+    sum += sample * sample
+  }
+  return Math.min(1, Math.sqrt(sum / samples) / FULL_SCALE_RMS)
+}

@@ -28,8 +28,14 @@
       button:disabled { opacity: 0.5; }
       .row { display: flex; gap: 10px; }
       .row > * { flex: 1; }
-      #log { background: #2e2e2e; border: 1px solid #3e3e3e; border-radius: 12px; padding: 16px; min-height: 96px; white-space: pre-wrap; word-break: break-word; }
-      #log:empty { display: none; }
+      #live { background: #2e2e2e; border: 1px solid #3e3e3e; border-radius: 12px; padding: 16px; white-space: pre-wrap; word-break: break-word; }
+      #live:empty, #history:empty { display: none; }
+      #history { display: grid; gap: 12px; }
+      #history article { border-top: 1px solid #3e3e3e; padding-top: 12px; display: grid; gap: 4px; }
+      #history h2 { font-size: 14px; font-weight: 600; margin: 0; color: #a7a7a7; }
+      #history p { margin: 0; white-space: pre-wrap; word-break: break-word; }
+      select { font: inherit; border-radius: 10px; border: 1px solid #3e3e3e; background: #2e2e2e; color: #e5e5e5; padding: 12px; width: 100%; }
+      h3 { font-size: 13px; font-weight: 600; margin: 8px 0 0; color: #a7a7a7; text-transform: uppercase; letter-spacing: 0.06em; }
     </style>
   </head>
   <body>
@@ -44,13 +50,29 @@
           <button id="send">Send</button>
           <button id="new-chat" class="quiet">New chat</button>
         </div>
-        <div id="log" aria-live="polite"></div>
+        <div id="live" aria-live="polite"></div>
+        <div id="history"></div>
       </section>
       <section>
-        <label>Bridge address
+        <h3>Glasses menu</h3>
+        <label>Quick asks, one per line: Label | question
+          <textarea id="quick-asks" rows="5" autocapitalize="sentences" spellcheck="false"></textarea>
+        </label>
+        <label>Wait before sending what it heard
+          <select id="send-delay">
+            <option value="0">No wait</option>
+            <option value="2">2 seconds</option>
+            <option value="4">4 seconds</option>
+          </select>
+        </label>
+        <button id="save-preferences">Save</button>
+      </section>
+      <section>
+        <h3>Bridge</h3>
+        <label>Address
           <input id="bridge-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://your-machine.your-tailnet.ts.net:8446" />
         </label>
-        <label>Bridge token
+        <label>Token
           <input id="bridge-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" />
         </label>
         <button id="save">Save and test</button>

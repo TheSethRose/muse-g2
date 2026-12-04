@@ -1,6 +1,6 @@
 # Muse G2
 
-Talk to your Muse from Even Realities G2 glasses. Tap, ask out loud, and read the answer on the lens.
+Talk to your Muse from Even Realities G2 glasses. Hold, ask out loud, and read the answer on the lens.
 
 Muse G2 is an Even Hub plugin plus a small bridge you run yourself. It does not replace Even AI: "Hey Even" keeps working, and Muse G2 is one more app in the glasses menu.
 
@@ -123,7 +123,7 @@ This writes `muse-g2.ehpk`. Before uploading, change `package_id` in `app.json` 
 node_modules/.bin/evenhub login
 node_modules/.bin/evenhub create muse-g2.ehpk --name "Muse G2" --tagline "Ask your Muse from your glasses" --icon assets/icon.png
 node_modules/.bin/evenhub testers add you@example.com
-node_modules/.bin/evenhub promote 0.1.0 --to beta
+node_modules/.bin/evenhub promote 0.2.0 --to beta
 ```
 
 Install it from the Even app under Me > Beta tester. Open Muse G2 on the phone once, enter the bridge address and token, and tap "Save and test".
@@ -132,11 +132,16 @@ Install it from the Even app under Me > Beta tester. Open Muse G2 on the phone o
 
 | On the glasses | What happens |
 |---|---|
-| Tap | Start recording |
-| Tap again | Send the question. Recording also stops by itself after 30 seconds |
+| Hold | Record while you hold. Let go to send |
+| Tap | Start recording. Tap again to send. Recording also stops by itself after 30 seconds |
+| Tap while it shows what it heard, or while Muse works | Cancel |
 | Swipe | Scroll a long answer |
-| Tap, then long press | Open the menu. "New chat" starts a fresh conversation |
+| Tap, then long press | Open the menu |
 | Double tap | Exit |
+
+The answer appears on the lens as Muse writes it. The top line shows what is happening and what the next gesture does.
+
+The menu holds your quick asks and "New chat". After an answer it also has "Tell me more", "Shorter" and "Save to my notes". Edit the quick asks on the phone, one per line as `Label | question`, up to five. The phone page also sets how long the glasses show what they heard before sending, and lists your last 20 exchanges.
 
 Questions go to one side chat in Muse, so the answers do not mix with your main chat on the phone. The bridge opens that chat with a note asking Muse for short, plain-text answers. Change the note with `MUSE_G2_PRIMER`.
 
@@ -150,6 +155,7 @@ Every `/v1` route needs `Authorization: Bearer <token>`.
 | GET | `/v1/status` | | `{"ok", "muse_name", "voice"}` |
 | POST | `/v1/transcribe` | WAV audio, at most 2 MiB | `{"text"}` |
 | POST | `/v1/ask` | `{"text": "..."}` | `{"reply", "partial"}` |
+| POST | `/v1/ask/stream` | `{"text": "..."}` | Server-sent events: `status`, `delta`, `ping`, then `done` with `{"reply", "partial"}` or `error` |
 | POST | `/v1/new` | `{}` | `{"ok": true}` |
 
 Settings are environment variables, listed in [bridge/env.example](bridge/env.example).
@@ -169,6 +175,8 @@ bun run simulate   # Even Hub simulator pointed at it
 bun test           # unit tests
 bun run build      # type check and bundle
 ```
+
+After pulling a new version, copy `bridge/muse_g2_bridge.py` to `/opt/muse-g2-bridge/` again and run `sudo systemctl restart muse-g2-bridge`. Plugin 0.2.0 needs the `/v1/ask/stream` route.
 
 The simulator does not have a microphone feed or the glasses' timing, so test voice on real glasses.
 

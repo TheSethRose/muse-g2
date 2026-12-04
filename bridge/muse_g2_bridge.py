@@ -43,6 +43,7 @@ PRIMER = os.environ.get(
 MAX_TEXT_BYTES = 16 * 1024
 MAX_AUDIO_BYTES = 2 * 1024 * 1024  # 60 s of 16 kHz 16-bit mono is 1.9 MB
 PRIME_WAIT_S = 45
+PING_S = 5
 
 
 class BridgeError(Exception):
@@ -82,12 +83,64 @@ def gadget_call(request: dict, timeout: float) -> dict:
     return reply
 
 
+class Subscription:
+    """A live feed of one chat's events from the musegadget service, read line by line."""
+
+    def __init__(self, session_id: str):
+        self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self._buffer = b""
+        try:
+            self._sock.settimeout(10)
+            self._sock.connect(GADGET_SOCKET)
+            self._sock.sendall(json.dumps({"op": "subscribe_chat", "session_id": session_id}).encode() + b"\n")
+            first = self._read(10)
+            if not first or first.get("type") != "ready":
+                raise OSError("the chat feed did not open")
+        except (OSError, ValueError):
+            self.close()
+            raise
+
+    def _read(self, timeout: float):
+        """The next record, or None when nothing arrived in time or the feed ended."""
+        self._sock.settimeout(timeout)
+        while b"\n" not in self._buffer:
+            try:
+                chunk = self._sock.recv(65536)
+            except socket.timeout:
+                return None
+            if not chunk:
+                return None
+            self._buffer += chunk
+        line, self._buffer = self._buffer.split(b"\n", 1)
+        try:
+            record = json.loads(line)
+        except ValueError:
+            return None
+        return record if isinstance(record, dict) else None
+
+    def next_event(self, timeout: float):
+        try:
+            record = self._read(timeout)
+        except OSError:
+            return None
+        if not record or record.get("type") != "chat_event":
+            return None
+        event = record.get("event")
+        return event if isinstance(event, dict) else None
+
+    def close(self) -> None:
+        try:
+            self._sock.close()
+        except OSError:
+            pass
+
+
 class Chat:
     """The one side chat the glasses use, so answers never mix with the phone's main chat."""
 
     def __init__(self, state_dir: Path):
         self._file = state_dir / "session.json"
-        self._lock = threading.Lock()  # the gadget allows one waiting request per chat
+        self.lock = threading.Lock()  # the gadget allows one waiting request per chat
         self._session_id = self._load()
 
     def _load(self) -> str | None:
@@ -122,13 +175,17 @@ class Chat:
         self._save(session_id)
         return session_id
 
+    def session(self) -> str:
+        """The chat id, creating the chat first if there is none. Call with the lock held."""
+        return self._session_id or self._start()
+
     def reset(self) -> None:
-        with self._lock:
+        with self.lock:
             self._save(None)
 
     def ask(self, text: str) -> dict:
-        with self._lock:
-            session_id = self._session_id or self._start()
+        with self.lock:
+            session_id = self.session()
             reply = gadget_call(
                 {"message": text, "session_id": session_id, "wait": WAIT_S}, WAIT_S + 30
             )
@@ -138,6 +195,92 @@ class Chat:
         if not isinstance(answer, str):
             raise BridgeError(504, "Muse got the message but did not answer in time.")
         return {"reply": answer.strip(), "partial": bool(reply.get("partial"))}
+
+
+def stream_answer(chat: "Chat", text: str, emit) -> None:
+    """Ask Muse and report progress through ``emit(record)`` until the answer is complete.
+
+    ``emit`` returns False once the client has gone. Muse cannot be told to
+    stop, so the request then runs to its end in the background and the next
+    question waits for it; that keeps one answer from leaking into the next.
+    """
+    if not chat.lock.acquire(blocking=False):
+        emit({"type": "status", "text": "Waiting for the last answer"})
+        chat.lock.acquire()
+    handed_over = False
+    feed = None
+    try:
+        session_id = chat.session()
+        try:
+            feed = Subscription(session_id)
+        except (OSError, ValueError):
+            feed = None  # no live text; the final answer still arrives
+        result: dict = {}
+
+        def work() -> None:
+            try:
+                result["reply"] = gadget_call(
+                    {"message": text, "session_id": session_id, "wait": WAIT_S}, WAIT_S + 30
+                )
+            except BridgeError as exc:
+                result["error"] = exc
+            finally:
+                chat.lock.release()
+
+        worker = threading.Thread(target=work, daemon=True)
+        worker.start()
+        handed_over = True
+
+        started = False  # true once Muse has begun a message in this turn
+        status = ""
+        last_sent = time.monotonic()
+        while worker.is_alive():
+            event = feed.next_event(0.5) if feed else None
+            if event is None:
+                if not feed:
+                    worker.join(0.5)
+                if time.monotonic() - last_sent >= PING_S:
+                    if not emit({"type": "ping"}):
+                        return
+                    last_sent = time.monotonic()
+                continue
+            name, payload = event.get("event"), event.get("payload")
+            if not isinstance(payload, dict):
+                continue
+            record = None
+            if name in ("agent.status", "task.status"):
+                activity = payload.get("activity_text")
+                if isinstance(activity, str) and activity.strip() and activity.strip() != status:
+                    status = activity.strip()
+                    record = {"type": "status", "text": status[:200]}
+            elif name == "delta.message_start":
+                if started:
+                    record = {"type": "delta", "text": "\n\n"}
+                started = True
+            elif name == "delta.text_append":
+                delta = payload.get("text")
+                if isinstance(delta, str) and delta:
+                    started = True
+                    record = {"type": "delta", "text": delta}
+            if record:
+                if not emit(record):
+                    return
+                last_sent = time.monotonic()
+        worker.join()
+        if "error" in result:
+            raise result["error"]
+        reply = result.get("reply") or {}
+        if not reply.get("ok"):
+            raise BridgeError(502, str(reply.get("error") or "Muse did not accept the message."))
+        answer = reply.get("reply")
+        if not isinstance(answer, str):
+            raise BridgeError(504, "Muse got the message but did not answer in time.")
+        emit({"type": "done", "reply": answer.strip(), "partial": bool(reply.get("partial"))})
+    finally:
+        if feed:
+            feed.close()
+        if not handed_over:
+            chat.lock.release()
 
 
 def transcribe(audio: bytes) -> str:
@@ -218,6 +361,40 @@ class Handler(BaseHTTPRequestHandler):
             raise BridgeError(413, "The request is too large.")
         return self.rfile.read(length)
 
+    def _question(self) -> str:
+        try:
+            text = json.loads(self._body(MAX_TEXT_BYTES)).get("text")
+        except (ValueError, AttributeError):
+            raise BridgeError(400, 'Send JSON like {"text": "..."}.') from None
+        if not isinstance(text, str) or not text.strip():
+            raise BridgeError(400, "The message is empty.")
+        return text.strip()
+
+    def _stream(self, text: str) -> None:
+        """Answers as server-sent events: status, delta and ping records, then done or error."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self._cors()
+        self.end_headers()
+
+        def emit(record: dict) -> bool:
+            try:
+                self.wfile.write(b"data: " + json.dumps(record).encode() + b"\n\n")
+                self.wfile.flush()
+                return True
+            except OSError:
+                return False
+
+        try:
+            stream_answer(CHAT, text, emit)
+        except BridgeError as exc:
+            emit({"type": "error", "error": str(exc)})
+        except Exception as exc:  # headers are already sent, so report inside the stream
+            print(f"unexpected error: {type(exc).__name__}: {exc}", file=sys.stderr)
+            emit({"type": "error", "error": "The bridge hit an unexpected error."})
+
     def do_OPTIONS(self):
         self.send_response(204)
         self._cors()
@@ -248,13 +425,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             if path == "/v1/ask":
-                try:
-                    text = json.loads(self._body(MAX_TEXT_BYTES)).get("text")
-                except (ValueError, AttributeError):
-                    raise BridgeError(400, 'Send JSON like {"text": "..."}.') from None
-                if not isinstance(text, str) or not text.strip():
-                    raise BridgeError(400, "The message is empty.")
-                self._json(200, CHAT.ask(text.strip()))
+                self._json(200, CHAT.ask(self._question()))
+            elif path == "/v1/ask/stream":
+                self._stream(self._question())
             elif path == "/v1/transcribe":
                 audio = self._body(MAX_AUDIO_BYTES)
                 if len(audio) < 44:

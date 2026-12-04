@@ -1,13 +1,18 @@
-// The page shown in the Even app on the phone: settings, a typed question, and the last exchange.
+// The page shown in the Even app on the phone: a typed question, recent
+// exchanges, and the settings the glasses have no room for.
 
 import type { BridgeConfig } from './api'
+import type { Exchange } from './history'
 
 type StatusKind = 'idle' | 'ok' | 'busy' | 'error'
+
+export type Preferences = { quickAsks: string; sendDelay: number }
 
 export type PhoneHandlers = {
   onSave(config: BridgeConfig): void
   onSend(text: string): void
   onNewChat(): void
+  onPreferences(preferences: Preferences): void
 }
 
 function el<T extends HTMLElement>(id: string): T {
@@ -16,19 +21,27 @@ function el<T extends HTMLElement>(id: string): T {
   return found as T
 }
 
-export function mountPhone(config: BridgeConfig, handlers: PhoneHandlers) {
+export function mountPhone(config: BridgeConfig, preferences: Preferences, handlers: PhoneHandlers) {
   const url = el<HTMLInputElement>('bridge-url')
   const token = el<HTMLInputElement>('bridge-token')
   const question = el<HTMLTextAreaElement>('question')
   const send = el<HTMLButtonElement>('send')
   const status = el<HTMLDivElement>('status')
-  const log = el<HTMLDivElement>('log')
+  const live = el<HTMLDivElement>('live')
+  const history = el<HTMLDivElement>('history')
+  const quickAsks = el<HTMLTextAreaElement>('quick-asks')
+  const sendDelay = el<HTMLSelectElement>('send-delay')
 
   url.value = config.url
   token.value = config.token
+  quickAsks.value = preferences.quickAsks
+  sendDelay.value = String(preferences.sendDelay)
 
   el<HTMLButtonElement>('save').addEventListener('click', () => {
     handlers.onSave({ url: url.value, token: token.value.trim() })
+  })
+  el<HTMLButtonElement>('save-preferences').addEventListener('click', () => {
+    handlers.onPreferences({ quickAsks: quickAsks.value, sendDelay: Number(sendDelay.value) })
   })
   send.addEventListener('click', () => {
     const text = question.value.trim()
@@ -49,8 +62,22 @@ export function mountPhone(config: BridgeConfig, handlers: PhoneHandlers) {
     setUrl(value: string) {
       url.value = value
     },
-    setLog(text: string) {
-      log.textContent = text
+    /** The exchange in progress; empty hides it. */
+    setLive(text: string) {
+      live.textContent = text
+    },
+    setHistory(items: Exchange[]) {
+      history.replaceChildren(
+        ...[...items].reverse().map((item) => {
+          const row = document.createElement('article')
+          const asked = document.createElement('h2')
+          asked.textContent = item.question
+          const reply = document.createElement('p')
+          reply.textContent = item.reply
+          row.append(asked, reply)
+          return row
+        }),
+      )
     },
   }
 }
